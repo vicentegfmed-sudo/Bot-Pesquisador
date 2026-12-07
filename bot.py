@@ -177,6 +177,8 @@ def pontuar(art: dict) -> int:
         pts -= 5
     if re.search(r"visual abstract|^erratum|^correction", art["titulo"], re.I):
         pts -= 20  # duplicatas de outro artigo
+    if re.search(r"post[ -]hoc|secondary analysis|subgroup analysis|exploratory analysis", art["titulo"], re.I):
+        pts -= 4  # análise secundária vale menos que o resultado principal
     if "Review" in art["tipos"] and "Systematic Review" not in art["tipos"]:
         pts -= 1  # revisão narrativa vale menos que estudo original/sistemático
     return pts
@@ -211,6 +213,7 @@ Leitor: {leitor}. {perfil}
 Tarefa: dentre os artigos candidatos, escolha UM — o que mais vale a leitura de hoje para esse cirurgião,
 considerando nesta ordem: (1) potencial de mudar ou confirmar a prática cirúrgica, (2) força da evidência
 (ensaio randomizado, metanálise, diretriz, grande coorte multicêntrica), (3) revista e novidade.
+Prefira o resultado PRINCIPAL de ensaios e metanálises a análises secundárias, post hoc ou de subgrupo.
 Evite artigos de ciência básica sem aplicação clínica próxima.
 
 Depois escreva, em português do Brasil, linguagem de médico para médico, sem sensacionalismo:
@@ -294,18 +297,24 @@ def enviar_whatsapp(texto: str) -> None:
     fone = os.environ["CALLMEBOT_PHONE"].strip()
     chave = os.environ["CALLMEBOT_APIKEY"].strip()
     ultimo = ""
-    for i in range(4):
+    for i in range(3):
         try:
             r = requests.get(CALLMEBOT, params={"phone": fone, "apikey": chave, "text": texto}, timeout=90)
-            ultimo = f"HTTP {r.status_code}: {re.sub('<[^>]+>', ' ', r.text)[:300]}"
-            corpo = r.text.lower()
-            if r.status_code == 200 and not any(k in corpo for k in ("invalid", "error:", "not allowed", "blocked")):
-                log("Mensagem enviada pelo CallMeBot.")
+            # O CallMeBot devolve o próprio texto enviado no corpo; tiramos isso antes de procurar erros.
+            corpo = " ".join(re.sub(r"<[^>]+>", " ", r.text).split())
+            status = re.sub(r"Text to send:.*?(?=(Message queued|Message sent|ERROR|Error|APIKey|$))", "", corpo, flags=re.S)
+            ultimo = f"HTTP {r.status_code}: {status[-400:]}"
+            erro = re.search(r"apikey is invalid|invalid apikey|not valid|\berror\b|not allowed|blocked|wait \d+",
+                             status, re.I)
+            if 200 <= r.status_code < 300 and not erro:
+                log(f"Mensagem enviada pelo CallMeBot ({ultimo[:160]}).")
                 return
         except requests.RequestException as e:
             ultimo = str(e)
         log(f"Tentativa {i + 1} falhou: {ultimo}")
-        time.sleep(20 * (i + 1))
+        if "apikey" in ultimo.lower():
+            break  # chave errada: não adianta repetir
+        time.sleep(30 * (i + 1))
     raise RuntimeError(f"Não foi possível enviar pelo CallMeBot: {ultimo}")
 
 
