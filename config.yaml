@@ -1,0 +1,124 @@
+# ============================================================
+#  Jornal Cirúrgico Diário — configuração
+#  Edite à vontade: temas, ordem, revistas e horário.
+# ============================================================
+
+leitor: "Dr. Vicente Guerra Filho"
+perfil_leitor: >
+  Cirurgião geral com atuação principal em cirurgia do aparelho digestivo,
+  especialista em cirurgia hepatobiliopancreática (fígado e pâncreas) e
+  cirurgião robótico. Quer se manter atualizado com o que muda a prática.
+
+# Horário de entrega (horário de Brasília)
+fuso: "America/Sao_Paulo"
+horario_envio: "05:00"
+
+# Semana 1 do rodízio começa nesta segunda-feira. As semanas vão de segunda a domingo.
+data_inicio: "2026-12-07"
+
+# Modelo do Claude usado para escolher e resumir o artigo
+modelo_claude: "claude-sonnet-5-5"
+
+# Janela de busca (dias para trás). Se vier pouca coisa, o bot amplia sozinho.
+janela_dias: 90
+max_candidatos_pubmed: 80
+max_candidatos_para_claude: 25
+
+# Revistas de referência (abreviação oficial do PubMed/NLM)
+revistas:
+  - "N Engl J Med"
+  - "Lancet"
+  - "JAMA"
+  - "BMJ"
+  - "Ann Surg"
+  - "JAMA Surg"
+  - "Br J Surg"
+  - "J Am Coll Surg"
+  - "Surgery"
+  - "Surg Endosc"
+  - "Ann Surg Oncol"
+  - "Int J Surg"
+  - "World J Surg"
+  - "Lancet Gastroenterol Hepatol"
+  - "Gastroenterology"
+  - "Gut"
+  - "Lancet Oncol"
+  - "JAMA Oncol"
+  - "J Clin Oncol"
+  - "HPB (Oxford)"
+  - "J Hepatol"
+  - "Hepatology"
+  - "J Hepatobiliary Pancreat Sci"
+  - "Pancreatology"
+  - "Liver Transpl"
+  - "Am J Transplant"
+  - "Transplantation"
+  - "J Robot Surg"
+  - "Dis Colon Rectum"
+  - "Colorectal Dis"
+  - "Gastric Cancer"
+  - "Dis Esophagus"
+  - "Hernia"
+  - "Obes Surg"
+  - "Surg Obes Relat Dis"
+
+# Rodízio semanal: uma semana por tema, na ordem abaixo, e depois recomeça.
+# "termos" é a busca no PubMed (título/resumo).
+temas:
+  - nome: "Fígado"
+    termos: >
+      hepatectomy[tiab] OR "liver resection"[tiab] OR "hepatocellular carcinoma"[tiab]
+      OR "colorectal liver metastases"[tiab] OR "liver surgery"[tiab]
+      OR "intrahepatic cholangiocarcinoma"[tiab] OR "portal vein embolization"[tiab]
+
+  - nome: "Cirurgia Robótica"
+    termos: >
+      robotic[tiab] OR robot-assisted[tiab] OR "da Vinci"[tiab]
+      OR "Robotic Surgical Procedures"[mh]
+
+  - nome: "Pâncreas"
+    termos: >
+      pancreatoduodenectomy[tiab] OR pancreaticoduodenectomy[tiab] OR "Whipple"[tiab]
+      OR pancreatectomy[tiab] OR "pancreatic cancer"[tiab] OR "pancreatic adenocarcinoma"[tiab]
+      OR "pancreatic fistula"[tiab] OR "pancreatic cystic"[tiab] OR "IPMN"[tiab]
+      OR "necrotizing pancreatitis"[tiab]
+
+  - nome: "Vias Biliares e Vesícula"
+    termos: >
+      cholecystectomy[tiab] OR "bile duct injury"[tiab] OR cholangiocarcinoma[tiab]
+      OR "gallbladder cancer"[tiab] OR choledocholithiasis[tiab] OR "acute cholecystitis"[tiab]
+      OR "perihilar"[tiab]
+
+  - nome: "Cólon e Reto"
+    termos: >
+      colectomy[tiab] OR "rectal cancer"[tiab] OR "colon cancer"[tiab] OR "colorectal surgery"[tiab]
+      OR "total mesorectal excision"[tiab] OR "anastomotic leak"[tiab] OR diverticulitis[tiab]
+      OR "watch and wait"[tiab]
+
+  - nome: "Transplante Hepático"
+    termos: >
+      "liver transplantation"[tiab] OR "liver transplant"[tiab] OR "living donor"[tiab]
+      OR "machine perfusion"[tiab] OR "Liver Transplantation"[mh]
+
+  - nome: "Esôfago e Estômago"
+    termos: >
+      esophagectomy[tiab] OR oesophagectomy[tiab] OR gastrectomy[tiab] OR "gastric cancer"[tiab]
+      OR "esophageal cancer"[tiab] OR "oesophageal cancer"[tiab] OR achalasia[tiab]
+      OR "hiatal hernia"[tiab] OR fundoplication[tiab]
+
+  - nome: "Parede Abdominal e Hérnias"
+    termos: >
+      "inguinal hernia"[tiab] OR "ventral hernia"[tiab] OR "incisional hernia"[tiab]
+      OR "abdominal wall reconstruction"[tiab] OR herniorrhaphy[tiab] OR hernioplasty[tiab]
+      OR "component separation"[tiab]
+
+  - nome: "Cirurgia Bariátrica e Metabólica"
+    termos: >
+      "bariatric surgery"[tiab] OR "metabolic surgery"[tiab] OR "sleeve gastrectomy"[tiab]
+      OR "gastric bypass"[tiab] OR "Bariatric Surgery"[mh]
+
+  - nome: "Perioperatório, ERAS e Complicações"
+    termos: >
+      "enhanced recovery"[tiab] OR ERAS[tiab] OR prehabilitation[tiab]
+      OR "postoperative complications"[tiab] OR "surgical site infection"[tiab]
+      OR "failure to rescue"[tiab] OR "textbook outcome"[tiab]

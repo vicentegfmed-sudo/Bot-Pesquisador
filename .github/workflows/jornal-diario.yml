@@ -1,0 +1,60 @@
+name: Jornal Cirúrgico Diário
+
+on:
+  schedule:
+    # 07:35 UTC = 04:35 em Brasília. O bot prepara a edição e espera até 05:00 para enviar.
+    # (O agendamento do GitHub pode atrasar alguns minutos; por isso começamos antes.)
+    - cron: "35 7 * * *"
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "teste = só mostra a mensagem no log | enviar = envia agora pelo WhatsApp"
+        type: choice
+        options: [teste, enviar]
+        default: teste
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jornal-diario
+  cancel-in-progress: false
+
+jobs:
+  edicao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Gerar e enviar a edição
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          NCBI_API_KEY: ${{ secrets.NCBI_API_KEY }}
+          NCBI_EMAIL: ${{ secrets.NCBI_EMAIL }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            python bot.py
+          elif [ "${{ inputs.modo }}" = "enviar" ]; then
+            python bot.py --agora
+          else
+            python bot.py --teste
+          fi
+
+      - name: Guardar histórico e edição no repositório
+        if: ${{ github.event_name == 'schedule' || inputs.modo == 'enviar' }}
+        run: |
+          git config user.name "jornal-bot"
+          git config user.email "jornal-bot@users.noreply.github.com"
+          git add historico edicoes
+          git diff --cached --quiet || git commit -m "Edição $(TZ=America/Sao_Paulo date +%F)"
+          git push
