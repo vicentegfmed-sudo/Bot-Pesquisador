@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -36,7 +37,7 @@ PASTA_EDICOES = RAIZ / "edicoes"
 
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 CALLMEBOT = "https://api.callmebot.com/whatsapp.php"
-LIMITE_MSG = 1200  # caracteres; mantém a mensagem curta e dentro do que o CallMeBot aceita bem
+LIMITE_URL = 1000  # tamanho máximo do texto já codificado na URL; acima disso o CallMeBot corta a mensagem
 
 DIAS_SEMANA = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
@@ -217,10 +218,11 @@ Prefira o resultado PRINCIPAL de ensaios e metanálises a análises secundárias
 Evite artigos de ciência básica sem aplicação clínica próxima.
 
 Depois escreva, em português do Brasil, linguagem de médico para médico, sem sensacionalismo:
-- "titulo_pt": tradução fiel e enxuta do título (máx. 20 palavras)
-- "desenho": tipo de estudo e tamanho, ex.: "ECR multicêntrico, n=412" ou "Metanálise, 18 estudos"
-- "resumo": 2 a 3 frases com a pergunta e os principais resultados (com números-chave quando houver)
-- "pratica": 1 frase — o que isso muda ou reforça na prática (ou por que ainda não muda)
+- "titulo_pt": tradução fiel e enxuta do título (máx. 15 palavras)
+- "desenho": tipo de estudo e tamanho, bem curto, ex.: "ECR multicêntrico, n=412" ou "Metanálise, 18 estudos" (máx. 45 caracteres)
+- "resumo": 2 frases curtas com o principal resultado e números-chave (máx. 280 caracteres no total)
+- "pratica": 1 frase — o que isso muda ou reforça na prática, ou por que ainda não muda (máx. 160 caracteres)
+A mensagem vai para o WhatsApp: seja conciso.
 
 Use SOMENTE informações presentes no resumo fornecido; não invente números.
 Responda apenas com um JSON: {{"pmid": "...", "titulo_pt": "...", "desenho": "...", "resumo": "...", "pratica": "..."}}"""
@@ -261,35 +263,46 @@ def escolher_e_resumir(cfg: dict, tema: dict, candidatos: list[dict]) -> dict:
 
 def link_artigo(art: dict) -> str:
     if art.get("doi"):
-        return f"https://doi.org/{art['doi']}"
+        # parênteses e colchetes quebram o link no WhatsApp; codificamos esses caracteres
+        return "https://doi.org/" + urllib.parse.quote(art["doi"], safe="/.-_:;")
     return f"https://pubmed.ncbi.nlm.nih.gov/{art['pmid']}/"
 
 
+def _tamanho_url(msg: str) -> int:
+    return len(urllib.parse.quote(msg, safe=""))
+
+
 def montar_mensagem(ed: dict, tema: dict, semana: int, hoje: dt.date, prox_tema: dict) -> str:
+    """Mensagem curta, com o link logo no começo (o CallMeBot corta mensagens longas)."""
     art = ed["artigo"]
-    linhas = [
-        f"📰 *Jornal Cirúrgico* · {DIAS_SEMANA[hoje.weekday()]}, {hoje.strftime('%d/%m/%Y')}",
-        f"🗂️ Tema da semana: *{tema['nome']}*",
-        "",
-        f"*{ed['titulo_pt'].strip()}*",
-        f"_{art['revista']} · {art['ano']} · {ed['desenho'].strip()}_",
-        "",
-        ed["resumo"].strip(),
-        "",
-        f"💡 *Na prática:* {ed['pratica'].strip()}",
-        "",
-        f"🔗 {link_artigo(art)}",
-    ]
-    if art.get("pmc"):
-        linhas.append(f"📄 Texto completo gratuito: https://pmc.ncbi.nlm.nih.gov/articles/{art['pmc']}/")
-    if hoje.weekday() == 6:
-        linhas += ["", f"🔜 Próxima semana: *{prox_tema['nome']}*"]
-    msg = "\n".join(linhas)
-    excesso = len(msg) - LIMITE_MSG
-    if excesso > 0:  # encurta só o resumo, mantendo o restante intacto
-        resumo = ed["resumo"].strip()
-        curto = resumo[: max(120, len(resumo) - excesso - 3)].rsplit(" ", 1)[0] + "..."
-        msg = msg.replace(resumo, curto)
+
+    def compor(resumo: str, pratica: str) -> str:
+        linhas = [
+            f"📰 *Jornal Cirúrgico* · {DIAS_SEMANA[hoje.weekday()]}, {hoje.strftime('%d/%m')} · *{tema['nome']}*",
+            "",
+            f"*{ed['titulo_pt'].strip()}*",
+            f"_{art['revista']} · {art['ano']} · {ed['desenho'].strip()}_",
+            f"🔗 {link_artigo(art)}",
+            "",
+            resumo,
+            "",
+            f"💡 *Na prática:* {pratica}",
+        ]
+        if art.get("pmc"):
+            linhas.append(f"📄 Grátis: https://pmc.ncbi.nlm.nih.gov/articles/{art['pmc']}/")
+        if hoje.weekday() == 6:
+            linhas.append(f"🔜 Próxima semana: *{prox_tema['nome']}*")
+        return "\n".join(linhas)
+
+    resumo, pratica = ed["resumo"].strip(), ed["pratica"].strip()
+    msg = compor(resumo, pratica)
+    # encurta resumo (e, se preciso, a frase prática) até caber no limite seguro do CallMeBot
+    while _tamanho_url(msg) > LIMITE_URL and len(resumo) > 100:
+        resumo = resumo[: int(len(resumo) * 0.9)].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+        msg = compor(resumo, pratica)
+    while _tamanho_url(msg) > LIMITE_URL and len(pratica) > 60:
+        pratica = pratica[: int(len(pratica) * 0.9)].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+        msg = compor(resumo, pratica)
     return msg
 
 
@@ -358,7 +371,7 @@ def main() -> int:
     log(f"{hoje} · semana {semana} · tema: {tema['nome']}")
 
     hist = carregar_historico()
-    if not args.teste and any(h["data"] == hoje.isoformat() for h in hist):
+    if not args.teste and not args.agora and any(h["data"] == hoje.isoformat() for h in hist):
         log("A edição de hoje já foi enviada. Nada a fazer.")
         return 0
 
