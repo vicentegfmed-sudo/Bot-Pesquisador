@@ -24,43 +24,123 @@ janela_dias: 90
 max_candidatos_pubmed: 80
 max_candidatos_para_claude: 25
 
-# Revistas de referência (abreviação oficial do PubMed/NLM)
+# ------------------------------------------------------------
+# Revistas
+# Critério de qualidade: periódicos no estrato Qualis A1–A3, isto é, no
+# percentil ≥ 62,5 de CiteScore/JCR da sua área (metodologia CAPES 2017-2020).
+# A classificação abaixo é uma estimativa pelo impacto; confira na Plataforma
+# Sucupira se quiser o estrato oficial de cada uma. Use a abreviação do PubMed.
+# ------------------------------------------------------------
 revistas:
-  - "N Engl J Med"
-  - "Lancet"
-  - "JAMA"
-  - "BMJ"
-  - "Ann Surg"
-  - "JAMA Surg"
-  - "Br J Surg"
-  - "J Am Coll Surg"
-  - "Surgery"
-  - "Surg Endosc"
-  - "Ann Surg Oncol"
-  - "Int J Surg"
-  - "World J Surg"
-  - "Lancet Gastroenterol Hepatol"
-  - "Gastroenterology"
-  - "Gut"
-  - "Lancet Oncol"
-  - "JAMA Oncol"
-  - "J Clin Oncol"
-  - "HPB (Oxford)"
-  - "J Hepatol"
-  - "Hepatology"
-  - "J Hepatobiliary Pancreat Sci"
-  - "Pancreatology"
-  - "Liver Transpl"
-  - "Am J Transplant"
-  - "Transplantation"
-  - "J Robot Surg"
-  - "Dis Colon Rectum"
-  - "Colorectal Dis"
-  - "Gastric Cancer"
-  - "Dis Esophagus"
-  - "Hernia"
-  - "Obes Surg"
-  - "Surg Obes Relat Dis"
+  gerais_alto_impacto:
+    - "N Engl J Med"
+    - "Lancet"
+    - "JAMA"
+    - "BMJ"
+    - "JAMA Oncol"
+    - "J Clin Oncol"
+    - "Lancet Oncol"
+    - "EClinicalMedicine"
+  cirurgia:
+    - "Ann Surg"
+    - "JAMA Surg"
+    - "J Am Coll Surg"
+    - "Surgery"
+    - "Surg Endosc"
+    - "Ann Surg Oncol"
+    - "Int J Surg"
+    - "World J Surg"
+    - "J Robot Surg"
+  gastro_hepato:
+    - "Lancet Gastroenterol Hepatol"
+    - "Gastroenterology"
+    - "Gut"
+    - "J Hepatol"
+    - "Hepatology"
+    - "HPB (Oxford)"
+    - "Pancreatology"
+    - "Liver Transpl"
+    - "Am J Transplant"
+    - "Transplantation"
+    - "Dis Colon Rectum"
+    - "Colorectal Dis"
+    - "Dis Esophagus"
+    - "Hernia"
+    - "Obes Surg"
+    - "Surg Obes Relat Dis"
+  europa:
+    - "Br J Surg"
+    - "BJS Open"
+    - "Eur J Surg Oncol"
+    - "Langenbecks Arch Surg"
+    - "JHEP Rep"
+    - "United European Gastroenterol J"
+    - "Lancet Reg Health Eur"
+  asia:
+    - "Gastric Cancer"
+    - "J Hepatobiliary Pancreat Sci"
+    - "Ann Gastroenterol Surg"
+    - "J Gastroenterol"
+    - "Liver Cancer"
+    - "Hepatobiliary Surg Nutr"
+    - "Hepatol Int"
+    - "Lancet Reg Health West Pac"
+  hospitais:          # periódicos editados por grandes hospitais
+    - "Mayo Clin Proc"
+    - "Cleve Clin J Med"
+  brasileiras:        # exceção pedida: entram mesmo fora do A1–A3
+    - "Rev Col Bras Cir"
+    - "Arq Bras Cir Dig"
+
+# Um dia por semana a edição sai só das revistas brasileiras (se houver artigo bom).
+# Dias: seg, ter, qua, qui, sex, sab, dom. Deixe vazio ("") para desligar.
+dia_edicao_brasil: "qua"
+
+# Centros de referência: artigos com autores dessas instituições ganham prioridade
+# e a instituição aparece na mensagem. Texto procurado na afiliação dos autores.
+centros_referencia:
+  # EUA
+  - ["Memorial Sloan Kettering", "Memorial Sloan Kettering"]
+  - ["Mayo Clinic", "Mayo Clinic"]
+  - ["Johns Hopkins", "Johns Hopkins"]
+  - ["MD Anderson", "MD Anderson"]
+  - ["Massachusetts General", "Massachusetts General Hospital"]
+  - ["Cleveland Clinic", "Cleveland Clinic"]
+  - ["University of Pittsburgh", "UPMC / Pittsburgh"]
+  - ["Stanford", "Stanford"]
+  # Europa
+  - ["Karolinska", "Karolinska (Suécia)"]
+  - ["Charit", "Charité (Berlim)"]
+  - ["Heidelberg", "Heidelberg (Alemanha)"]
+  - ["Amsterdam UMC", "Amsterdam UMC"]
+  - ["Erasmus", "Erasmus MC (Roterdã)"]
+  - ["Beaujon", "Beaujon (Paris)"]
+  - ["Paul Brousse", "Paul-Brousse (Paris)"]
+  - ["Zurich", "Univ. Zurique"]
+  - ["King's College", "King's College London"]
+  - ["Royal Free", "Royal Free (Londres)"]
+  - ["Verona", "Verona (Itália)"]
+  - ["San Raffaele", "San Raffaele (Milão)"]
+  - ["Humanitas", "Humanitas (Milão)"]
+  - ["Oslo University", "Oslo University Hospital"]
+  # Ásia
+  - ["University of Tokyo", "Univ. Tóquio"]
+  - ["National Cancer Center Hospital", "National Cancer Center (Japão)"]
+  - ["Asan Medical", "Asan Medical Center (Seul)"]
+  - ["Seoul National University", "Seoul National University"]
+  - ["Samsung Medical", "Samsung Medical Center (Seul)"]
+  - ["Yonsei", "Yonsei / Severance (Seul)"]
+  - ["Fudan", "Fudan / Zhongshan (Xangai)"]
+  - ["Sun Yat-sen", "Sun Yat-sen (Cantão)"]
+  - ["West China", "West China Hospital"]
+  - ["Queen Mary Hospital", "Queen Mary Hospital (Hong Kong)"]
+  - ["Chinese University of Hong Kong", "CUHK (Hong Kong)"]
+  # Brasil
+  - ["Universidade de S", "USP"]
+  - ["University of S\u00e3o Paulo", "USP"]
+  - ["Einstein", "Hospital Israelita Albert Einstein"]
+  - ["Sirio-Libanes", "Hospital Sírio-Libanês"]
+  - ["A.C. Camargo", "A.C. Camargo"]
 
 # Rodízio semanal: uma semana por tema, na ordem abaixo, e depois recomeça.
 # "termos" é a busca no PubMed (título/resumo).

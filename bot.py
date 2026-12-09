@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -40,6 +41,7 @@ CALLMEBOT = "https://api.callmebot.com/whatsapp.php"
 LIMITE_URL = 1000  # tamanho máximo do texto já codificado na URL; acima disso o CallMeBot corta a mensagem
 
 DIAS_SEMANA = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+DIAS_CONFIG = {"seg": 0, "ter": 1, "qua": 2, "qui": 3, "sex": 4, "sab": 5, "sáb": 5, "dom": 6}
 
 
 def log(msg: str) -> None:
@@ -104,7 +106,7 @@ def montar_query(termos: str, revistas: list[str] | None) -> str:
         q += " AND (" + " OR ".join(f'"{r}"[ta]' for r in revistas) + ")"
     # tira o que não é útil para atualização clínica
     q += " NOT (letter[pt] OR comment[pt] OR editorial[pt] OR erratum[pt] OR case reports[pt] OR retracted publication[pt])"
-    q += " AND english[la]"
+    q += " AND (english[la] OR portuguese[la])"
     return q
 
 
@@ -137,6 +139,7 @@ def parse_pubmed_xml(xml_txt: str) -> list[dict]:
             a.find("Journal/JournalIssue/PubDate/MedlineDate"))[:4]
         autores = a.findall("AuthorList/Author")
         primeiro = _texto(autores[0].find("LastName")) if autores else ""
+        afil = " | ".join(_texto(x) for x in a.findall("AuthorList/Author/AffiliationInfo/Affiliation"))
         artigos.append({
             "pmid": pmid,
             "titulo": _texto(a.find("ArticleTitle")),
@@ -147,6 +150,7 @@ def parse_pubmed_xml(xml_txt: str) -> list[dict]:
             "tipos": [_texto(p) for p in a.findall("PublicationTypeList/PublicationType")],
             "doi": ids.get("doi", ""),
             "pmc": ids.get("pmc", ""),
+            "afiliacoes": afil,
         })
     return artigos
 
@@ -171,6 +175,15 @@ PESOS = [
 ]
 
 
+def centro_de_referencia(art: dict, cfg: dict) -> str:
+    """Nome do primeiro centro de referência encontrado nas afiliações dos autores ("" se nenhum)."""
+    afil = unicodedata.normalize("NFC", art.get("afiliacoes", "")).lower()
+    for trecho, nome in cfg.get("centros_referencia", []):
+        if unicodedata.normalize("NFC", trecho).lower() in afil:
+            return nome
+    return ""
+
+
 def pontuar(art: dict) -> int:
     base = (art["titulo"] + " " + " ".join(art["tipos"])).lower()
     pts = sum(p for rx, p in PESOS if re.search(rx, base, re.I))
@@ -182,26 +195,37 @@ def pontuar(art: dict) -> int:
         pts -= 4  # análise secundária vale menos que o resultado principal
     if "Review" in art["tipos"] and "Systematic Review" not in art["tipos"]:
         pts -= 1  # revisão narrativa vale menos que estudo original/sistemático
+    if art.get("centro"):
+        pts += 3  # autores de centro de referência
     return pts
 
 
-def coletar_candidatos(cfg: dict, tema: dict, ja_enviados: set[str]) -> list[dict]:
-    tentativas = [
-        (cfg["janela_dias"], cfg["revistas"]),
-        (cfg["janela_dias"] * 2, cfg["revistas"]),
-        (cfg["janela_dias"] * 2, None),  # último recurso: sem filtro de revista
-    ]
-    for dias, revistas in tentativas:
-        q = montar_query(tema["termos"], revistas)
-        pmids = [p for p in buscar_pmids(q, dias, cfg["max_candidatos_pubmed"]) if p not in ja_enviados]
-        log(f"PubMed ({dias} dias, {'revistas-alvo' if revistas else 'todas as revistas'}): {len(pmids)} novos")
-        if len(pmids) >= 8:
+def todas_revistas(cfg: dict) -> list[str]:
+    rev = cfg["revistas"]
+    if isinstance(rev, list):  # formato antigo
+        return rev
+    return [r for grupo in rev.values() for r in grupo]
+
+
+def coletar_candidatos(cfg: dict, tema: dict, ja_enviados: set[str], revistas: list[str],
+                       dias: int, ampliar: bool = True, minimo: int = 8) -> list[dict]:
+    tentativas = [(dias, revistas)]
+    if ampliar:
+        tentativas += [(dias * 2, revistas), (dias * 4, revistas)]  # amplia o período, nunca a lista de revistas
+    pmids: list[str] = []
+    for d, rv in tentativas:
+        q = montar_query(tema["termos"], rv)
+        pmids = [p for p in buscar_pmids(q, d, cfg["max_candidatos_pubmed"]) if p not in ja_enviados]
+        log(f"PubMed ({d} dias, {len(rv) if rv else 'todas as'} revistas): {len(pmids)} novos")
+        if len(pmids) >= minimo:
             break
     arts = []
     for i in range(0, len(pmids), 40):  # efetch em lotes
         arts += detalhar(pmids[i:i + 40])
         time.sleep(0.4)
     arts = [a for a in arts if a["resumo"]]
+    for a in arts:
+        a["centro"] = centro_de_referencia(a, cfg)
     arts.sort(key=pontuar, reverse=True)
     return arts[: cfg["max_candidatos_para_claude"]]
 
@@ -235,7 +259,9 @@ def escolher_e_resumir(cfg: dict, tema: dict, candidatos: list[dict]) -> dict:
     for a in candidatos:
         blocos.append(
             f"<artigo pmid=\"{a['pmid']}\">\nTítulo: {a['titulo']}\nRevista: {a['revista']} ({a['ano']})\n"
-            f"Tipos: {', '.join(a['tipos'])}\nResumo:\n{a['resumo'][:3500]}\n</artigo>"
+            f"Tipos: {', '.join(a['tipos'])}\n"
+            + (f"Centro de referência entre os autores: {a['centro']}\n" if a.get("centro") else "")
+            + f"Resumo:\n{a['resumo'][:3500]}\n</artigo>"
         )
     usuario = f"Tema da semana: {tema['nome']}\n\nCandidatos:\n\n" + "\n\n".join(blocos)
 
@@ -278,10 +304,15 @@ def montar_mensagem(ed: dict, tema: dict, semana: int, hoje: dt.date, prox_tema:
 
     def compor(resumo: str, pratica: str) -> str:
         linhas = [
-            f"📰 *Jornal Cirúrgico* · {DIAS_SEMANA[hoje.weekday()]}, {hoje.strftime('%d/%m')} · *{tema['nome']}*",
+            f"📰 *Jornal Cirúrgico* · {DIAS_SEMANA[hoje.weekday()]}, {hoje.strftime('%d/%m')} · *{tema['nome']}*"
+            + (" · 🇧🇷 Edição Brasil" if ed.get("edicao_brasil") else ""),
             "",
             f"*{ed['titulo_pt'].strip()}*",
             f"_{art['revista']} · {art['ano']} · {ed['desenho'].strip()}_",
+        ]
+        if art.get("centro"):
+            linhas.append(f"🏥 {art['centro']}")
+        linhas += [
             f"🔗 {link_artigo(art)}",
             "",
             resumo,
@@ -306,9 +337,27 @@ def montar_mensagem(ed: dict, tema: dict, semana: int, hoje: dt.date, prox_tema:
     return msg
 
 
-def enviar_whatsapp(texto: str) -> None:
-    fone = os.environ["CALLMEBOT_PHONE"].strip()
-    chave = os.environ["CALLMEBOT_APIKEY"].strip()
+def destinatarios() -> list[tuple[str, str, str]]:
+    """Lê a lista de quem recebe.
+
+    Secret CALLMEBOT_DESTINATARIOS: uma pessoa por linha, no formato  Nome;+55DDDnumero;apikey
+    (também aceita os secrets antigos CALLMEBOT_PHONE + CALLMEBOT_APIKEY para uma pessoa só).
+    """
+    lista = []
+    for linha in os.getenv("CALLMEBOT_DESTINATARIOS", "").replace(",", "\n").splitlines():
+        partes = [p.strip() for p in linha.split(";")]
+        if len(partes) == 3 and all(partes):
+            lista.append((partes[0], partes[1], partes[2]))
+        elif linha.strip():
+            log(f"Aviso: linha ignorada em CALLMEBOT_DESTINATARIOS (formato Nome;telefone;apikey): {partes[0]}")
+    if os.getenv("CALLMEBOT_PHONE") and os.getenv("CALLMEBOT_APIKEY"):
+        fone = os.environ["CALLMEBOT_PHONE"].strip()
+        if fone not in {f for _, f, _ in lista}:
+            lista.insert(0, ("Principal", fone, os.environ["CALLMEBOT_APIKEY"].strip()))
+    return lista
+
+
+def enviar_whatsapp(texto: str, fone: str, chave: str) -> None:
     ultimo = ""
     for i in range(3):
         try:
@@ -316,19 +365,38 @@ def enviar_whatsapp(texto: str) -> None:
             # O CallMeBot devolve o próprio texto enviado no corpo; tiramos isso antes de procurar erros.
             corpo = " ".join(re.sub(r"<[^>]+>", " ", r.text).split())
             status = re.sub(r"Text to send:.*?(?=(Message queued|Message sent|ERROR|Error|APIKey|$))", "", corpo, flags=re.S)
-            ultimo = f"HTTP {r.status_code}: {status[-400:]}"
+            status = status.replace(fone, "***")
+            ultimo = f"HTTP {r.status_code}: {status[-300:]}"
             erro = re.search(r"apikey is invalid|invalid apikey|not valid|\berror\b|not allowed|blocked|wait \d+",
                              status, re.I)
             if 200 <= r.status_code < 300 and not erro:
-                log(f"Mensagem enviada pelo CallMeBot ({ultimo[:160]}).")
                 return
         except requests.RequestException as e:
             ultimo = str(e)
-        log(f"Tentativa {i + 1} falhou: {ultimo}")
+        log(f"  tentativa {i + 1} falhou: {ultimo}")
         if "apikey" in ultimo.lower():
             break  # chave errada: não adianta repetir
         time.sleep(30 * (i + 1))
-    raise RuntimeError(f"Não foi possível enviar pelo CallMeBot: {ultimo}")
+    raise RuntimeError(ultimo)
+
+
+def enviar_para_todos(texto: str) -> int:
+    """Envia para cada destinatário; uma falha não impede os demais. Retorna quantos receberam."""
+    lista = destinatarios()
+    if not lista:
+        raise RuntimeError("Nenhum destinatário configurado (secret CALLMEBOT_DESTINATARIOS).")
+    ok = 0
+    for n, (nome, fone, chave) in enumerate(lista):
+        if n:
+            time.sleep(8)  # pausa entre envios para não sobrecarregar o CallMeBot
+        try:
+            enviar_whatsapp(texto, fone, chave)
+            ok += 1
+            log(f"✔ Enviado para {nome}")
+        except Exception as e:
+            log(f"✘ Falhou para {nome}: {e}")
+    log(f"Enviado para {ok} de {len(lista)} destinatário(s).")
+    return ok
 
 
 def salvar_edicao(hoje: dt.date, tema: dict, ed: dict, msg: str) -> None:
@@ -375,13 +443,28 @@ def main() -> int:
         log("A edição de hoje já foi enviada. Nada a fazer.")
         return 0
 
-    candidatos = coletar_candidatos(cfg, tema, {h["pmid"] for h in hist})
+    enviados = {h["pmid"] for h in hist}
+    candidatos, edicao_brasil = [], False
+    rev = cfg["revistas"]
+    dia_br = str(cfg.get("dia_edicao_brasil") or "").strip().lower()
+    if dia_br and isinstance(rev, dict) and rev.get("brasileiras") and DIAS_CONFIG.get(dia_br) == hoje.weekday():
+        log("Hoje é dia de Edição Brasil.")
+        candidatos = coletar_candidatos(cfg, tema, enviados, rev["brasileiras"], 365, ampliar=False, minimo=1)
+        if not candidatos:  # nada do tema da semana: aceita qualquer tema do rodízio
+            todos = {"nome": tema["nome"], "termos": " OR ".join(f"({t['termos']})" for t in cfg["temas"])}
+            candidatos = coletar_candidatos(cfg, todos, enviados, rev["brasileiras"], 365, ampliar=False, minimo=1)
+        edicao_brasil = bool(candidatos)
+        if not candidatos:
+            log("Sem artigo brasileiro novo; segue a edição normal.")
+    if not candidatos:
+        candidatos = coletar_candidatos(cfg, tema, enviados, todas_revistas(cfg), cfg["janela_dias"])
     if not candidatos:
         log("Nenhum candidato encontrado no PubMed.")
         return 1
     log(f"{len(candidatos)} candidatos enviados ao Claude.")
 
     ed = escolher_e_resumir(cfg, tema, candidatos)
+    ed["edicao_brasil"] = edicao_brasil
     msg = montar_mensagem(ed, tema, semana, hoje, prox)
     print("\n" + "=" * 60 + "\n" + msg + "\n" + "=" * 60 + "\n", flush=True)
 
@@ -391,7 +474,8 @@ def main() -> int:
 
     if not args.agora:
         esperar_ate(cfg)
-    enviar_whatsapp(msg)
+    if enviar_para_todos(msg) == 0:
+        raise RuntimeError("A mensagem não foi entregue a ninguém.")
 
     hist.append({"data": hoje.isoformat(), "pmid": ed["artigo"]["pmid"], "tema": tema["nome"],
                  "titulo": ed["artigo"]["titulo"], "link": link_artigo(ed["artigo"])})
